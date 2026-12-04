@@ -31,7 +31,7 @@ class AccessibilityUITest {
         val viewModel = WeatherViewModel(mockRepo)
 
         composeTestRule.setContent {
-            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {})
+            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
         }
 
         composeTestRule.onNodeWithContentDescription("Back").assertIsDisplayed().assertHasClickAction()
@@ -53,7 +53,7 @@ class AccessibilityUITest {
     @Test
     fun homeScreen_appBarHasTitleForScreenReaders() {
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = {})
+            HomeScreen(onStateSelected = {}, onMicClick = {})
         }
 
         composeTestRule.onNodeWithText("Weather AI").assertIsDisplayed()
@@ -65,7 +65,7 @@ class AccessibilityUITest {
         val viewModel = WeatherViewModel(mockRepo) // Stays in loading state
 
         composeTestRule.setContent {
-            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {})
+            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
         }
 
         // We can't directly check CircularProgressIndicator without a tag,

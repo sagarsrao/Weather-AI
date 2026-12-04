@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Weather AI</string>
+    <string name="app_function_app_description">Provides current weather, forecasts, comparisons, and friendly travel guides for Indian states and union territories. Call listSupportedStates first to resolve a state name, then call getCurrentWeather, getForecast, compareWeather, or getStateGuide.</string>
+    <string name="app_function_app_display_description">Weather AI — India weather and travel guide</string>
 </resources>

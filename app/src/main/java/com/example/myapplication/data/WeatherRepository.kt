@@ -12,4 +12,28 @@ class WeatherRepository(private val apiService: WeatherApiService) {
     ): Response<WeatherResponse> {
         return apiService.getFullWeather(lat, lon)
     }
+
+    /**
+     * Fetches weather data and throws a [WeatherApiException] when the request cannot be fulfilled.
+     *
+     * This is the variant used by non-UI clients such as AppFunctions, where a failed request
+     * should surface as an exception instead of a [Response] that every caller has to inspect.
+     */
+    suspend fun getWeather(
+        lat: Double,
+        lon: Double
+    ): WeatherResponse {
+        val response = apiService.getFullWeather(lat, lon)
+        if (!response.isSuccessful) {
+            throw WeatherApiException(
+                statusCode = response.code(),
+                description = response.message().ifBlank { "HTTP ${response.code()}" }
+            )
+        }
+
+        return response.body() ?: throw WeatherApiException(
+            statusCode = response.code(),
+            description = "Weather response body was empty"
+        )
+    }
 }

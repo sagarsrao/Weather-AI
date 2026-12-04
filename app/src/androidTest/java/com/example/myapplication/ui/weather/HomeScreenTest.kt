@@ -17,7 +17,7 @@ class HomeScreenTest {
     @Test
     fun homeScreen_displaysTopAppBar() {
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = {})
+            HomeScreen(onStateSelected = {}, onMicClick = {})
         }
 
         composeTestRule.onNodeWithText("Weather AI").assertIsDisplayed()
@@ -26,7 +26,7 @@ class HomeScreenTest {
     @Test
     fun homeScreen_displaysInitialStates() {
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = {})
+            HomeScreen(onStateSelected = {}, onMicClick = {})
         }
 
         // Check if some of the first states in the list are displayed
@@ -37,7 +37,7 @@ class HomeScreenTest {
     @Test
     fun homeScreen_scrollsToRevealStates() {
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = {})
+            HomeScreen(onStateSelected = {}, onMicClick = {})
         }
 
         // Use hasText mapping instead of direct scroll and checking for multiple nodes in case of lazy layouts
@@ -56,7 +56,7 @@ class HomeScreenTest {
     fun homeScreen_clickingStateTriggersCallback() {
         var selectedState = ""
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = { selectedState = it })
+            HomeScreen(onStateSelected = { selectedState = it }, onMicClick = {})
         }
 
         // Click the first state card

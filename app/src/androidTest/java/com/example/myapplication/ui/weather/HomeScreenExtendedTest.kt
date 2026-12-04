@@ -20,7 +20,7 @@ class HomeScreenExtendedTest {
     fun homeScreen_clickMiddleTierState() {
         var selectedState = ""
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = { selectedState = it })
+            HomeScreen(onStateSelected = { selectedState = it }, onMicClick = {})
         }
 
         // Scroll to Kerala and click
@@ -35,7 +35,7 @@ class HomeScreenExtendedTest {
     fun homeScreen_clickLastState() {
         var selectedState = ""
         composeTestRule.setContent {
-            HomeScreen(onStateSelected = { selectedState = it })
+            HomeScreen(onStateSelected = { selectedState = it }, onMicClick = {})
         }
 
         // Scroll to the very bottom

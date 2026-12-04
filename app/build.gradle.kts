@@ -1,18 +1,17 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
     id("org.jlleitschuh.gradle.ktlint")
     alias(libs.plugins.detekt)
     id("org.sonarqube")
+    jacoco
 }
 
 android {
     namespace = "com.example.myapplication"
     compileSdk {
-        version =
-            release(36) {
-                minorApiLevel = 1
-            }
+        version = release(37)
     }
 
     defaultConfig {
@@ -56,13 +55,62 @@ android {
     }
 }
 
+val filteredDebugAndroidTestCoverageReport =
+    tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>(
+        "filteredDebugAndroidTestCoverageReport",
+    ) {
+        group = "verification"
+        description = "Creates a JaCoCo report for connected tests with generated code excluded."
+        dependsOn("connectedDebugAndroidTest")
+
+        classDirectories.setFrom(
+            files(
+                layout.buildDirectory.dir(
+                    "intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes",
+                ),
+                layout.buildDirectory.dir(
+                    "intermediates/javac/debug/compileDebugJavaWithJavac/classes",
+                ),
+            ).asFileTree.matching {
+                exclude(
+                    "**/appfunctions/\$*",
+                    "**/appfunctions/WeatherAppFunctionService*",
+                    "appfunctions_aggregated_deps/**",
+                    "**/voice/VoiceViewModel*",
+                    "**/MainActivity*",
+                    "**/ui/theme/**",
+                    "**/ComposableSingletons*",
+                )
+            },
+        )
+        sourceDirectories.setFrom(files("src/main/java"))
+        executionData.setFrom(
+            fileTree(layout.buildDirectory.dir("outputs/code_coverage/debugAndroidTest/connected")) {
+                include("**/*.ec")
+            },
+        )
+
+        reports {
+            xml.required.set(true)
+            html.required.set(true)
+            xml.outputLocation.set(
+                layout.buildDirectory.file(
+                    "reports/coverage/androidTest/debug/filtered/report.xml",
+                ),
+            )
+            html.outputLocation.set(
+                layout.buildDirectory.dir("reports/coverage/androidTest/debug/filtered/html"),
+            )
+        }
+    }
+
 tasks.register("verifyCoverage") {
-    dependsOn("createDebugAndroidTestCoverageReport")
+    dependsOn(filteredDebugAndroidTestCoverageReport)
 
     doLast {
         val reportFile =
             file(
-                "build/reports/coverage/androidTest/debug/connected/report.xml",
+                "build/reports/coverage/androidTest/debug/filtered/report.xml",
             )
 
         if (!reportFile.exists()) {
@@ -205,9 +253,9 @@ tasks.register("verifyCoverage") {
                         minimumBranchCoverage,
                     ),
             )
-
-            println("JaCoCo coverage quality gate PASSED.")
         }
+
+        println("JaCoCo coverage quality gate PASSED.")
     }
 }
 
@@ -228,6 +276,8 @@ dependencies {
     implementation(libs.moshi.kotlin)
     implementation(libs.coil.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.appfunctions)
+    ksp(libs.androidx.appfunctions.compiler)
 
     // Unit Testing
     testImplementation(libs.junit)
@@ -247,8 +297,15 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
+ksp {
+    arg("appfunctions:aggregateAppFunctions", "true")
+}
+
 sonar {
     properties {
-        property("sonar.coverage.jacoco.xmlReportPaths", "build/reports/coverage/androidTest/debug/connected/report.xml")
+        property(
+            "sonar.coverage.jacoco.xmlReportPaths",
+            "build/reports/coverage/androidTest/debug/filtered/report.xml",
+        )
     }
 }

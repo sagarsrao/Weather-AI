@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.weather
 
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,9 +20,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,19 +45,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import coil.compose.AsyncImage
 import com.example.myapplication.R
+import com.example.myapplication.appfunctions.WeatherAppFunctions
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.di.NetworkModule
 import com.example.myapplication.model.StateInfo
+import com.example.myapplication.model.StateKnowledge
 import com.example.myapplication.model.WeatherResponse
 import com.example.myapplication.model.indianStates
 import com.example.myapplication.model.toWeatherDescription
+import com.example.myapplication.voice.VoiceEvent
 
 @Composable
 fun WeatherApp() {
@@ -66,24 +66,45 @@ fun WeatherApp() {
             weatherRepository = WeatherRepository(apiService = NetworkModule.weatherApiService)
         )
     )
+    val weatherFunctions = remember {
+        WeatherAppFunctions(
+            repository = WeatherRepository(apiService = NetworkModule.weatherApiService)
+        )
+    }
+    val voice = rememberVoiceUi(weatherFunctions)
 
-    NavHost(navController = navController, startDestination = "home") {
-        composable("home") {
-            HomeScreen(onStateSelected = { stateName ->
-                navController.navigate("detail/$stateName")
-            })
+    LaunchedEffect(Unit) {
+        voice.events.collect { event ->
+            when (event) {
+                is VoiceEvent.NavigateToState -> {
+                    navController.navigate("detail/${Uri.encode(event.stateName)}") {
+                        popUpTo("home")
+                        launchSingleTop = true
+                    }
+                }
+            }
         }
-        composable(
-            "detail/{stateName}",
-            arguments = listOf(navArgument("stateName") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val stateName = backStackEntry.arguments?.getString("stateName")
-            val stateInfo = indianStates.find { it.name == stateName }
-            if (stateInfo != null) {
-                DetailScreen(
-                    stateInfo = stateInfo,
-                    viewModel = weatherViewModel,
-                    onBack = { navController.popBackStack() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        WeatherNavHost(
+            navController = navController,
+            weatherViewModel = weatherViewModel,
+            onMicClick = voice.requestMic
+        )
+
+        if (voice.state.isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp)
+            ) {
+                VoiceSheet(
+                    state = voice.state,
+                    onStartListening = voice.requestMic,
+                    onStopListening = voice.stopListening,
+                    onDismiss = voice.dismiss,
+                    onSubmitText = voice.submitText
                 )
             }
         }
@@ -92,10 +113,13 @@ fun WeatherApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onStateSelected: (String) -> Unit) {
+fun HomeScreen(onStateSelected: (String) -> Unit, onMicClick: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Weather AI") })
+        },
+        floatingActionButton = {
+            MicFab(onClick = onMicClick)
         }
     ) { padding ->
         LazyVerticalGrid(
@@ -149,7 +173,12 @@ fun StateCard(state: StateInfo, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetailScreen(stateInfo: StateInfo, viewModel: WeatherViewModel, onBack: () -> Unit) {
+fun DetailScreen(
+    stateInfo: StateInfo,
+    viewModel: WeatherViewModel,
+    onBack: () -> Unit,
+    onMicClick: () -> Unit
+) {
     val weatherState by viewModel.weatherState.collectAsState()
 
     LaunchedEffect(stateInfo) {
@@ -162,23 +191,24 @@ fun DetailScreen(stateInfo: StateInfo, viewModel: WeatherViewModel, onBack: () -
                 title = { Text(stateInfo.name) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            MicFab(onClick = onMicClick)
         }
     ) { padding ->
+        val profile = StateKnowledge.profileFor(stateInfo.name)
         Box(modifier = Modifier.padding(padding)) {
             when (val state = weatherState) {
-                is WeatherViewModel.WeatherState.Loading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
+                is WeatherViewModel.WeatherState.Loading -> DetailStatusContent(null, profile)
                 is WeatherViewModel.WeatherState.Success -> {
                     WeatherDetailContent(stateInfo, state.weatherData)
                 }
-                is WeatherViewModel.WeatherState.Error -> {
-                    Text(state.message, color = Color.Red, modifier = Modifier.align(Alignment.Center))
-                }
+                is WeatherViewModel.WeatherState.Error ->
+                    DetailStatusContent(state.message, profile)
             }
         }
     }
@@ -197,6 +227,12 @@ fun WeatherDetailContent(stateInfo: StateInfo, weatherData: WeatherResponse) {
 
         item {
             WeatherInfoTiles(weatherData = weatherData)
+        }
+
+        StateKnowledge.profileFor(stateInfo.name)?.let { profile ->
+            item {
+                StateProfileSection(profile = profile)
+            }
         }
 
         item {

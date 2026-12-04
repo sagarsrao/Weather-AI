@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:description="Provides current weather, daily forecasts, side-by-side comparisons, and friendly travel guides for Indian states and union territories. Call listSupportedStates first to discover valid state names, then call getCurrentWeather, getForecast, compareWeather, or getStateGuide."
+    appfn:displayDescription="@string/app_function_app_display_description" />
