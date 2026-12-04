@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.model.CurrentWeather
 import com.example.myapplication.model.StateInfo
+import com.example.myapplication.model.StateKnowledge
 import com.example.myapplication.model.WeatherResponse
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -35,7 +36,7 @@ class DetailScreenTest {
         val viewModel = WeatherViewModel(mockRepo) // Will start in Loading state
 
         composeTestRule.setContent {
-            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {})
+            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
         }
 
         composeTestRule.onNodeWithText("Maharashtra").assertIsDisplayed()
@@ -52,7 +53,7 @@ class DetailScreenTest {
         val viewModel = WeatherViewModel(mockRepo)
 
         composeTestRule.setContent {
-            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {})
+            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
         }
 
         // Wait for error text
@@ -78,7 +79,7 @@ class DetailScreenTest {
         val viewModel = WeatherViewModel(mockRepo)
 
         composeTestRule.setContent {
-            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {})
+            DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
         }
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
@@ -99,11 +100,24 @@ class DetailScreenTest {
             DetailScreen(
                 stateInfo = testStateInfo,
                 viewModel = viewModel,
-                onBack = { backPressed = true }
+                onBack = { backPressed = true },
+                onMicClick = {}
             )
         }
 
         composeTestRule.onNodeWithContentDescription("Back").performClick()
         assertTrue(backPressed)
+    }
+
+    @Test
+    fun profileSection_showsStateGuide() {
+        composeTestRule.setContent {
+            StateProfileSection(StateKnowledge.profileFor("Maharashtra")!!)
+        }
+
+        composeTestRule.onNodeWithText("About Maharashtra").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Mumbai").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Best time to visit").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fun fact", substring = true).assertIsDisplayed()
     }
 }
