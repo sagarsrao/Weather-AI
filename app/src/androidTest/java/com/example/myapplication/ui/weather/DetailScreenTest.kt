@@ -5,18 +5,19 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.example.myapplication.data.WeatherApiException
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.model.CurrentWeather
 import com.example.myapplication.model.StateInfo
 import com.example.myapplication.model.StateKnowledge
 import com.example.myapplication.model.WeatherResponse
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import retrofit2.Response
 
 class DetailScreenTest {
 
@@ -32,8 +33,7 @@ class DetailScreenTest {
 
     @Test
     fun detailScreen_showsLoadingState() {
-        val mockRepo = mockk<WeatherRepository>(relaxed = true)
-        val viewModel = WeatherViewModel(mockRepo) // Will start in Loading state
+        val viewModel = WeatherViewModel(pendingRepository())
 
         composeTestRule.setContent {
             DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
@@ -48,7 +48,9 @@ class DetailScreenTest {
     @Test
     fun detailScreen_showsErrorState() {
         val mockRepo = mockk<WeatherRepository>()
-        coEvery { mockRepo.getFullWeather(any(), any()) } returns Response.error(404, mockk(relaxed = true))
+        every { mockRepo.getCachedWeather(any(), any()) } returns null
+        coEvery { mockRepo.getWeatherSnapshot(any(), any()) } throws
+            WeatherApiException(404, "Not Found")
 
         val viewModel = WeatherViewModel(mockRepo)
 
@@ -61,7 +63,7 @@ class DetailScreenTest {
             viewModel.weatherState.value is WeatherViewModel.WeatherState.Error
         }
 
-        composeTestRule.onNodeWithText("Failed to load weather data", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("An error occurred", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -74,7 +76,13 @@ class DetailScreenTest {
             hourly = null,
             daily = null
         )
-        coEvery { mockRepo.getFullWeather(any(), any()) } returns Response.success(successData)
+        every { mockRepo.getCachedWeather(any(), any()) } returns null
+        coEvery { mockRepo.getWeatherSnapshot(any(), any()) } returns
+            WeatherRepository.WeatherSnapshot(
+                weather = successData,
+                updatedAt = 1_000L,
+                isStale = false
+            )
 
         val viewModel = WeatherViewModel(mockRepo)
 
@@ -93,8 +101,7 @@ class DetailScreenTest {
     @Test
     fun detailScreen_backButtonTriggersCallback() {
         var backPressed = false
-        val mockRepo = mockk<WeatherRepository>(relaxed = true)
-        val viewModel = WeatherViewModel(mockRepo)
+        val viewModel = WeatherViewModel(pendingRepository())
 
         composeTestRule.setContent {
             DetailScreen(
@@ -119,5 +126,14 @@ class DetailScreenTest {
         composeTestRule.onNodeWithText("Mumbai").assertIsDisplayed()
         composeTestRule.onNodeWithText("Best time to visit").assertIsDisplayed()
         composeTestRule.onNodeWithText("Fun fact", substring = true).assertIsDisplayed()
+    }
+
+    private fun pendingRepository(): WeatherRepository {
+        val repository = mockk<WeatherRepository>()
+        every { repository.getCachedWeather(any(), any()) } returns null
+        coEvery { repository.getWeatherSnapshot(any(), any()) } coAnswers {
+            awaitCancellation()
+        }
+        return repository
     }
 }

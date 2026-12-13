@@ -2,8 +2,11 @@
 .gradle
 /local.properties
 /.idea
+/.kotlin/
 .DS_Store
 /build
+/backend/weather-service/.idea/
+/backend/weather-service/build/
 /captures
 .externalNativeBuild
 .cxx

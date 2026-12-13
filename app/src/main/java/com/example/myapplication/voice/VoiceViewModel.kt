@@ -48,6 +48,8 @@ class VoiceViewModel(
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var preferOfflineRecognition = false
+    private var forceStandardRecognizer = false
     private var pendingSpeech: String? = null
     private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -133,18 +135,15 @@ class VoiceViewModel(
     }
 
     override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) {
+        val engine = tts
+        if (status != TextToSpeech.SUCCESS || engine == null) {
             ttsReady = false
             return
         }
 
-        val engine = tts ?: return
-        val languageResult = engine.setLanguage(INDIA_ENGLISH)
-        if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-            languageResult == TextToSpeech.LANG_NOT_SUPPORTED
-        ) {
-            engine.setLanguage(fallbackLocale(engine))
-        }
+        ttsReady = selectInstalledLocalEnglishVoice(engine) ||
+            selectFallbackEnglishLanguage(engine)
+        if (!ttsReady) return
 
         engine.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
@@ -167,7 +166,6 @@ class VoiceViewModel(
             }
         )
 
-        ttsReady = true
         pendingSpeech?.let { pending ->
             pendingSpeech = null
             speak(pending)
@@ -189,6 +187,8 @@ class VoiceViewModel(
     }
 
     override fun onError(error: Int) {
+        if (retryWithStandardRecognizer(error)) return
+
         _uiState.update {
             it.copy(
                 isListening = false,
@@ -196,6 +196,24 @@ class VoiceViewModel(
                 error = recognitionErrorMessage(error)
             )
         }
+    }
+
+    /**
+     * Some devices expose on-device speech recognition but do not have the English (India)
+     * model installed. In that case the on-device recognizer reports a language error before
+     * listening starts, so switch to the standard recognizer and retry once.
+     */
+    private fun retryWithStandardRecognizer(error: Int): Boolean {
+        val languageMissing = error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+        if (!preferOfflineRecognition || !languageMissing) return false
+
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        forceStandardRecognizer = true
+        _uiState.update { it.copy(isListening = false, isProcessing = false, error = null) }
+        startListening()
+        return true
     }
 
     override fun onResults(results: Bundle?) {
@@ -328,13 +346,19 @@ class VoiceViewModel(
     }
 
     private fun createRecognizer(context: Application): SpeechRecognizer? {
-        return when {
+        val onDeviceAvailable = !forceStandardRecognizer &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context) ->
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            SpeechRecognizer.isRecognitionAvailable(context) ->
-                SpeechRecognizer.createSpeechRecognizer(context)
-            else -> null
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        if (onDeviceAvailable) {
+            preferOfflineRecognition = true
+            return SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        }
+
+        preferOfflineRecognition = false
+        return if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else {
+            null
         }
     }
 
@@ -348,7 +372,7 @@ class VoiceViewModel(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, LANGUAGE_TAG)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, MAX_RESULTS)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineRecognition)
         }
     }
 
@@ -371,24 +395,59 @@ class VoiceViewModel(
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
                 "I didn't catch that. Tap the microphone and try again, or type your question."
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                "This device's speech recognizer doesn't support English (India). " +
+                    "Type your question instead."
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                "English (India) isn't set up for speech recognition on this device. " +
+                    "Type your question instead."
             SpeechRecognizer.ERROR_NETWORK,
             SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                "Speech recognition needs a network connection on this device. " +
-                    "Type your question instead."
+                "Speech recognition couldn't complete. Check your connection, or type your question."
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
                 "Speech recognition is busy. Try again in a moment."
             SpeechRecognizer.ERROR_AUDIO ->
                 "I couldn't access the microphone. Check that no other app is using it."
             else ->
-                "I couldn't understand that. Try again or type your question."
+                "The speech recognizer couldn't process that request. Check that an " +
+                    "English (India) speech model is available, or type your question."
         }
     }
 
-    private fun fallbackLocale(engine: TextToSpeech): Locale {
-        val candidates = listOf(Locale.UK, Locale.US, Locale.ENGLISH)
-        return candidates.firstOrNull {
-            engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE
-        } ?: Locale.US
+    private fun selectFallbackEnglishLanguage(engine: TextToSpeech): Boolean {
+        val locales = listOf(
+            INDIA_ENGLISH,
+            Locale.UK,
+            Locale.US,
+            Locale.ENGLISH,
+        )
+        return locales.any { locale ->
+            val result = engine.setLanguage(locale)
+            result != TextToSpeech.LANG_MISSING_DATA &&
+                result != TextToSpeech.LANG_NOT_SUPPORTED
+        }
+    }
+
+    private fun selectInstalledLocalEnglishVoice(engine: TextToSpeech): Boolean {
+        val voice = engine.voices
+            ?.asSequence()
+            ?.filter { candidate ->
+                candidate.locale.language == ENGLISH_LANGUAGE &&
+                    !candidate.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in candidate.features
+            }
+            ?.sortedBy { candidate ->
+                when (candidate.locale.country) {
+                    INDIA_COUNTRY -> 0
+                    UK_COUNTRY -> 1
+                    US_COUNTRY -> 2
+                    else -> 3
+                }
+            }
+            ?.firstOrNull()
+            ?: return false
+
+        return engine.setVoice(voice) == TextToSpeech.SUCCESS
     }
 
     @Suppress("DEPRECATION")
@@ -427,9 +486,13 @@ class VoiceViewModel(
 
     private companion object {
         const val LANGUAGE_TAG = "en-IN"
+        const val ENGLISH_LANGUAGE = "en"
+        const val INDIA_COUNTRY = "IN"
+        const val UK_COUNTRY = "GB"
+        const val US_COUNTRY = "US"
         const val MAX_RESULTS = 3
         const val UTTERANCE_ID = "weather_reply"
-        val INDIA_ENGLISH: Locale = Locale.forLanguageTag("en-IN")
+        val INDIA_ENGLISH: Locale = Locale.forLanguageTag(LANGUAGE_TAG)
     }
 }
 

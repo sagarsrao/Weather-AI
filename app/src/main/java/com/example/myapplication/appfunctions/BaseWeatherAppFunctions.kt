@@ -8,7 +8,6 @@ import androidx.appfunctions.AppFunctionElementNotFoundException
 import androidx.appfunctions.AppFunctionInvalidArgumentException
 import androidx.appfunctions.AppFunctionService
 import androidx.appfunctions.AppFunctionServiceEntryPoint
-import com.example.myapplication.data.WeatherCache
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.di.NetworkModule
 
@@ -29,7 +28,7 @@ abstract class BaseWeatherAppFunctions : AppFunctionService() {
     private val weatherFunctions by lazy {
         WeatherAppFunctions(
             repository = WeatherRepository(NetworkModule.weatherApiService),
-            cache = sharedCache
+            cache = NetworkModule.weatherCache(applicationContext)
         )
     }
 
@@ -136,9 +135,5 @@ abstract class BaseWeatherAppFunctions : AppFunctionService() {
                 message ?: "The weather service failed."
             )
         }
-    }
-
-    private companion object {
-        val sharedCache = WeatherCache()
     }
 }

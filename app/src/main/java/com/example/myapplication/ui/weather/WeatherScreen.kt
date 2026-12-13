@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +52,7 @@ import coil.compose.AsyncImage
 import com.example.myapplication.R
 import com.example.myapplication.appfunctions.WeatherAppFunctions
 import com.example.myapplication.data.WeatherRepository
+import com.example.myapplication.data.WeatherCache
 import com.example.myapplication.di.NetworkModule
 import com.example.myapplication.model.StateInfo
 import com.example.myapplication.model.StateKnowledge
@@ -61,14 +64,23 @@ import com.example.myapplication.voice.VoiceEvent
 @Composable
 fun WeatherApp() {
     val navController = rememberNavController()
+    val appContext = LocalContext.current.applicationContext
+    val weatherCache = NetworkModule.weatherCache(appContext)
+    val weatherRepository = remember {
+        WeatherRepository(
+            apiService = NetworkModule.weatherApiService,
+            cache = weatherCache
+        )
+    }
     val weatherViewModel: WeatherViewModel = viewModel(
         factory = WeatherViewModelFactory(
-            weatherRepository = WeatherRepository(apiService = NetworkModule.weatherApiService)
+            weatherRepository = weatherRepository
         )
     )
     val weatherFunctions = remember {
         WeatherAppFunctions(
-            repository = WeatherRepository(apiService = NetworkModule.weatherApiService)
+            repository = weatherRepository,
+            cache = weatherCache
         )
     }
     val voice = rememberVoiceUi(weatherFunctions)
@@ -90,7 +102,8 @@ fun WeatherApp() {
         WeatherNavHost(
             navController = navController,
             weatherViewModel = weatherViewModel,
-            onMicClick = voice.requestMic
+            onMicClick = voice.requestMic,
+            lastSavedForecast = findLastSavedForecast(weatherCache)
         )
 
         if (voice.state.isActive) {
@@ -113,7 +126,11 @@ fun WeatherApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onStateSelected: (String) -> Unit, onMicClick: () -> Unit) {
+fun HomeScreen(
+    onStateSelected: (String) -> Unit,
+    onMicClick: () -> Unit,
+    lastSavedForecast: Pair<StateInfo, WeatherCache.CachedWeather>? = null
+) {
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Weather AI") })
@@ -129,6 +146,13 @@ fun HomeScreen(onStateSelected: (String) -> Unit, onMicClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            lastSavedForecast?.let { (state, cached) ->
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LastSavedForecastCard(state, cached) {
+                        onStateSelected(state.name)
+                    }
+                }
+            }
             items(indianStates) { state ->
                 StateCard(state = state, onClick = { onStateSelected(state.name) })
             }
@@ -205,7 +229,12 @@ fun DetailScreen(
             when (val state = weatherState) {
                 is WeatherViewModel.WeatherState.Loading -> DetailStatusContent(null, profile)
                 is WeatherViewModel.WeatherState.Success -> {
-                    WeatherDetailContent(stateInfo, state.weatherData)
+                    WeatherDetailContent(
+                        stateInfo,
+                        state.weatherData,
+                        isStale = state.isStale,
+                        updatedAt = state.updatedAt
+                    )
                 }
                 is WeatherViewModel.WeatherState.Error ->
                     DetailStatusContent(state.message, profile)
@@ -215,12 +244,21 @@ fun DetailScreen(
 }
 
 @Composable
-fun WeatherDetailContent(stateInfo: StateInfo, weatherData: WeatherResponse) {
+fun WeatherDetailContent(
+    stateInfo: StateInfo,
+    weatherData: WeatherResponse,
+    isStale: Boolean = false,
+    updatedAt: Long? = null
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            updatedAt?.let { ForecastFreshnessLabel(isStale, it) }
+        }
+
         item {
             CurrentWeatherCard(stateInfo = stateInfo, weatherData = weatherData)
         }

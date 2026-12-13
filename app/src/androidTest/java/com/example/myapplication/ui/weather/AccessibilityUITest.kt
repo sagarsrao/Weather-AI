@@ -9,7 +9,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.model.StateInfo
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Rule
 import org.junit.Test
 
@@ -27,8 +30,7 @@ class AccessibilityUITest {
 
     @Test
     fun detailScreen_backButtonHasContentDescription() {
-        val mockRepo = mockk<WeatherRepository>(relaxed = true)
-        val viewModel = WeatherViewModel(mockRepo)
+        val viewModel = WeatherViewModel(pendingRepository())
 
         composeTestRule.setContent {
             DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
@@ -61,8 +63,7 @@ class AccessibilityUITest {
 
     @Test
     fun detailScreen_loadingIndicatorIsSemanticallyHiddenOrPresent() {
-        val mockRepo = mockk<WeatherRepository>(relaxed = true)
-        val viewModel = WeatherViewModel(mockRepo) // Stays in loading state
+        val viewModel = WeatherViewModel(pendingRepository()) // Stays in loading state
 
         composeTestRule.setContent {
             DetailScreen(stateInfo = testStateInfo, viewModel = viewModel, onBack = {}, onMicClick = {})
@@ -72,5 +73,14 @@ class AccessibilityUITest {
         // but we verify no error or success content is present,
         // and we can print semantics to log for manual a11y review.
         composeTestRule.onRoot().printToLog("A11y_Loading_State")
+    }
+
+    private fun pendingRepository(): WeatherRepository {
+        val repository = mockk<WeatherRepository>()
+        every { repository.getCachedWeather(any(), any()) } returns null
+        coEvery { repository.getWeatherSnapshot(any(), any()) } coAnswers {
+            awaitCancellation()
+        }
+        return repository
     }
 }

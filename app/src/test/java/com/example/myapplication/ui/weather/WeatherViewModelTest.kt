@@ -1,10 +1,14 @@
 package com.example.myapplication.ui.weather
 
 import app.cash.turbine.test
+import com.example.myapplication.data.WeatherApiException
 import com.example.myapplication.data.WeatherRepository
 import com.example.myapplication.model.CurrentWeather
+import com.example.myapplication.model.DailyWeather
+import com.example.myapplication.model.HourlyWeather
 import com.example.myapplication.model.WeatherResponse
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,14 +16,11 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import retrofit2.Response
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WeatherViewModelTest {
@@ -47,54 +48,41 @@ class WeatherViewModelTest {
 
     @Test
     fun fetchWeather_success_updatesStateToSuccess() = runTest {
-        // Arrange
-        val mockResponse = WeatherResponse(
-            latitude = 12.0,
-            longitude = 34.0,
-            current = CurrentWeather("2024-01-01T12:00", 25.0, 50, 10.0, 0),
-            hourly = null,
-            daily = null
-        )
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.success(mockResponse)
+        val mockResponse = weatherResponse()
+        stubSnapshot(mockResponse, updatedAt = 1_234L)
 
-        // Act & Assert
         viewModel.weatherState.test {
-            // Initial state
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
 
-            // Trigger fetch
             viewModel.fetchWeather(12.0, 34.0)
 
-            // State changes to Success
             val successState = awaitItem() as WeatherViewModel.WeatherState.Success
             assertEquals(mockResponse, successState.weatherData)
-            assertEquals(25.0, successState.weatherData.current?.temperature)
+            assertEquals(1_234L, successState.updatedAt)
+            assertEquals(false, successState.isStale)
         }
     }
 
     @Test
     fun fetchWeather_failure_updatesStateToError() = runTest {
-        // Arrange
-        val errorBody = "Not Found".toResponseBody("text/plain".toMediaTypeOrNull())
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.error(404, errorBody)
+        stubFailure(WeatherApiException(404, "Not Found"))
 
-        // Act & Assert
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
 
             viewModel.fetchWeather(12.0, 34.0)
 
             val errorState = awaitItem() as WeatherViewModel.WeatherState.Error
-            assertTrue(errorState.message.contains("Failed to load weather data"))
+            assertTrue(errorState.message.contains("An error occurred"))
+            assertTrue(errorState.message.contains("404"))
+            assertTrue(errorState.message.contains("Not Found"))
         }
     }
 
     @Test
     fun fetchWeather_exception_updatesStateToError() = runTest {
-        // Arrange
-        coEvery { repository.getFullWeather(any(), any()) } throws RuntimeException("Network timeout")
+        stubFailure(RuntimeException("Network timeout"))
 
-        // Act & Assert
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
 
@@ -108,17 +96,15 @@ class WeatherViewModelTest {
 
     @Test
     fun fetchWeather_nullBody_updatesStateToError() = runTest {
-        // Arrange
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.success(null)
+        stubFailure(WeatherApiException(200, "Weather response body was empty"))
 
-        // Act & Assert
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
 
             viewModel.fetchWeather(12.0, 34.0)
 
             val errorState = awaitItem() as WeatherViewModel.WeatherState.Error
-            assertTrue(errorState.message.contains("Failed to load weather data"))
+            assertTrue(errorState.message.contains("Weather response body was empty"))
         }
     }
 
@@ -131,7 +117,7 @@ class WeatherViewModelTest {
             hourly = null,
             daily = null
         )
-        coEvery { repository.getFullWeather(-90.0, 180.0) } returns Response.success(mockResponse)
+        stubSnapshot(mockResponse)
 
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
@@ -150,7 +136,7 @@ class WeatherViewModelTest {
             hourly = null,
             daily = null
         )
-        coEvery { repository.getFullWeather(0.0, 0.0) } returns Response.success(mockResponse)
+        stubSnapshot(mockResponse)
 
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
@@ -162,32 +148,44 @@ class WeatherViewModelTest {
 
     @Test
     fun fetchWeather_rapidConsecutiveCalls_overridesState() = runTest {
-        val mockResponse = WeatherResponse(latitude = 1.0, longitude = 1.0, current = null, hourly = null, daily = null)
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.success(mockResponse)
+        stubSnapshot(
+            WeatherResponse(
+                latitude = 1.0,
+                longitude = 1.0,
+                current = null,
+                hourly = null,
+                daily = null
+            )
+        )
 
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
 
             viewModel.fetchWeather(1.0, 1.0)
-            viewModel.fetchWeather(2.0, 2.0) // override
+            viewModel.fetchWeather(2.0, 2.0)
 
-            // Due to conflation in StateFlow, we might just see one Success, or Loading -> Success
+            // StateFlow may conflate the two launches; both outcomes are valid.
             val state = awaitItem()
-            assertTrue(state is WeatherViewModel.WeatherState.Loading || state is WeatherViewModel.WeatherState.Success)
+            assertTrue(
+                state is WeatherViewModel.WeatherState.Loading ||
+                    state is WeatherViewModel.WeatherState.Success
+            )
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
     fun fetchWeather_errorFormatMatchesExactly() = runTest {
-        val errorBody = "Custom Server Error".toResponseBody("text/plain".toMediaTypeOrNull())
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.error(500, errorBody)
+        stubFailure(WeatherApiException(500, "Custom Server Error"))
 
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
             viewModel.fetchWeather(12.0, 34.0)
             val errorState = awaitItem() as WeatherViewModel.WeatherState.Error
-            assertEquals("Failed to load weather data: Response.error()", errorState.message)
+            assertEquals(
+                "An error occurred: Weather request failed (500): Custom Server Error",
+                errorState.message
+            )
         }
     }
 
@@ -197,10 +195,10 @@ class WeatherViewModelTest {
             latitude = 12.0,
             longitude = 34.0,
             current = null,
-            hourly = com.example.myapplication.model.HourlyWeather(emptyList(), emptyList(), emptyList()),
-            daily = com.example.myapplication.model.DailyWeather(emptyList(), emptyList(), emptyList(), emptyList())
+            hourly = HourlyWeather(emptyList(), emptyList(), emptyList()),
+            daily = DailyWeather(emptyList(), emptyList(), emptyList(), emptyList())
         )
-        coEvery { repository.getFullWeather(any(), any()) } returns Response.success(mockResponse)
+        stubSnapshot(mockResponse)
 
         viewModel.weatherState.test {
             assertEquals(WeatherViewModel.WeatherState.Loading, awaitItem())
@@ -209,4 +207,31 @@ class WeatherViewModelTest {
             assertTrue(successState.weatherData.hourly?.time?.isEmpty() == true)
         }
     }
+
+    private fun stubSnapshot(
+        response: WeatherResponse,
+        updatedAt: Long = 1_000L,
+        isStale: Boolean = false
+    ) {
+        every { repository.getCachedWeather(any(), any()) } returns null
+        coEvery { repository.getWeatherSnapshot(any(), any()) } returns
+            WeatherRepository.WeatherSnapshot(
+                weather = response,
+                updatedAt = updatedAt,
+                isStale = isStale
+            )
+    }
+
+    private fun stubFailure(exception: Exception) {
+        every { repository.getCachedWeather(any(), any()) } returns null
+        coEvery { repository.getWeatherSnapshot(any(), any()) } throws exception
+    }
+
+    private fun weatherResponse(): WeatherResponse = WeatherResponse(
+        latitude = 12.0,
+        longitude = 34.0,
+        current = CurrentWeather("2024-01-01T12:00", 25.0, 50, 10.0, 0),
+        hourly = null,
+        daily = null
+    )
 }

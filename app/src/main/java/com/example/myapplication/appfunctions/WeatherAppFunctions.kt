@@ -11,6 +11,7 @@ import com.example.myapplication.model.toWeatherDescription
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -138,16 +139,19 @@ class WeatherAppFunctions(
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun loadWeather(stateInfo: StateInfo): WeatherResponse {
-        cache.get(stateInfo.latitude, stateInfo.longitude)?.let { return it }
+        val cached = cache.get(stateInfo.latitude, stateInfo.longitude)
+        if (cached != null) return cached
 
-        val weather = try {
-            repository.getWeather(stateInfo.latitude, stateInfo.longitude)
+        val lastSaved = cache.getCached(stateInfo.latitude, stateInfo.longitude)
+        return try {
+            repository
+                .getWeather(stateInfo.latitude, stateInfo.longitude)
+                .also { cache.put(stateInfo.latitude, stateInfo.longitude, it) }
+        } catch (exception: CancellationException) {
+            throw exception
         } catch (exception: Exception) {
-            throw exception.toServiceFailure()
+            lastSaved?.weather ?: throw exception.toServiceFailure()
         }
-
-        cache.put(stateInfo.latitude, stateInfo.longitude, weather)
-        return weather
     }
 
     private fun Exception.toServiceFailure(): WeatherQueryException.ServiceFailure {

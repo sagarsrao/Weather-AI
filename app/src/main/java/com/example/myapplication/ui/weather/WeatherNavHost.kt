@@ -7,6 +7,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.example.myapplication.data.WeatherCache
+import com.example.myapplication.model.StateInfo
 import com.example.myapplication.model.indianStates
 
 /**
@@ -16,7 +18,8 @@ import com.example.myapplication.model.indianStates
 fun WeatherNavHost(
     navController: NavHostController,
     weatherViewModel: WeatherViewModel,
-    onMicClick: () -> Unit
+    onMicClick: () -> Unit,
+    lastSavedForecast: Pair<StateInfo, WeatherCache.CachedWeather>? = null
 ) {
     NavHost(navController = navController, startDestination = "home") {
         composable("home") {
@@ -24,7 +27,8 @@ fun WeatherNavHost(
                 onStateSelected = { stateName ->
                     navController.navigate("detail/${Uri.encode(stateName)}")
                 },
-                onMicClick = onMicClick
+                onMicClick = onMicClick,
+                lastSavedForecast = lastSavedForecast
             )
         }
         composable(

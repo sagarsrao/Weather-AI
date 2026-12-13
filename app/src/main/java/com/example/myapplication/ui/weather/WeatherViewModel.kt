@@ -17,24 +17,33 @@ class WeatherViewModel(
 
     @Suppress("TooGenericExceptionCaught")
     fun fetchWeather(lat: Double, lon: Double) {
-        _weatherState.value = WeatherState.Loading
+        val cached = weatherRepository.getCachedWeather(lat, lon)
+        _weatherState.value = cached?.let {
+            WeatherState.Success(it.weather, it.updatedAt, it.isStale)
+        } ?: WeatherState.Loading
         viewModelScope.launch {
             try {
-                val response = weatherRepository.getFullWeather(lat, lon)
-                if (response.isSuccessful && response.body() != null) {
-                    _weatherState.value = WeatherState.Success(response.body()!!)
-                } else {
-                    _weatherState.value = WeatherState.Error("Failed to load weather data: ${response.message()}")
-                }
+                val snapshot = weatherRepository.getWeatherSnapshot(lat, lon)
+                _weatherState.value = WeatherState.Success(
+                    snapshot.weather,
+                    snapshot.updatedAt,
+                    snapshot.isStale
+                )
             } catch (e: Exception) {
-                _weatherState.value = WeatherState.Error("An error occurred: ${e.message}")
+                _weatherState.value = WeatherState.Error(
+                    "An error occurred: ${e.message ?: "Unable to load weather data"}"
+                )
             }
         }
     }
 
     sealed class WeatherState {
         object Loading : WeatherState()
-        data class Success(val weatherData: WeatherResponse) : WeatherState()
+        data class Success(
+            val weatherData: WeatherResponse,
+            val updatedAt: Long? = null,
+            val isStale: Boolean = false
+        ) : WeatherState()
         data class Error(val message: String) : WeatherState()
     }
 }

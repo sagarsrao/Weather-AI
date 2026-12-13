@@ -4,6 +4,7 @@ import com.example.myapplication.api.WeatherApiService
 import com.example.myapplication.model.WeatherResponse
 import io.mockk.coEvery
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -170,4 +171,57 @@ class WeatherRepositoryTest {
         assertFalse(result.isSuccessful)
         assertEquals(503, result.code())
     }
+
+    @Test
+    fun getWeatherSnapshot_successCachesFreshForecast() = runBlocking {
+        val now = 1_000L
+        val cache = WeatherCache(ttlMillis = 5_000L, clock = { now })
+        val cachedRepository = WeatherRepository(apiService, cache)
+        val weather = weatherResponse()
+        coEvery { apiService.getFullWeather(any(), any()) } returns Response.success(weather)
+
+        val snapshot = cachedRepository.getWeatherSnapshot(12.0, 34.0)
+
+        assertFalse(snapshot.isStale)
+        assertEquals(weather, snapshot.weather)
+        assertTrue(snapshot.updatedAt > 0)
+        val cached = cachedRepository.getCachedWeather(12.0, 34.0)
+        assertEquals(weather, cached?.weather)
+        assertFalse(cached?.isStale ?: true)
+    }
+
+    @Test
+    fun getWeatherSnapshot_failureFallsBackToSavedForecast() = runBlocking {
+        var now = 1_000L
+        val cache = WeatherCache(ttlMillis = 5_000L, clock = { now })
+        val cachedRepository = WeatherRepository(apiService, cache)
+        val saved = weatherResponse()
+        cache.put(12.0, 34.0, saved)
+        now += 10_000L
+        coEvery { apiService.getFullWeather(any(), any()) } throws IOException("No connection")
+
+        val snapshot = cachedRepository.getWeatherSnapshot(12.0, 34.0)
+
+        assertTrue(snapshot.isStale)
+        assertEquals(saved, snapshot.weather)
+        assertEquals(1_000L, snapshot.updatedAt)
+    }
+
+    @Test(expected = IOException::class)
+    fun getWeatherSnapshot_failureWithoutSavedForecastThrows() {
+        runBlocking {
+            val cachedRepository = WeatherRepository(apiService, WeatherCache())
+            coEvery { apiService.getFullWeather(any(), any()) } throws IOException("No connection")
+
+            cachedRepository.getWeatherSnapshot(12.0, 34.0)
+        }
+    }
+
+    private fun weatherResponse(): WeatherResponse = WeatherResponse(
+        latitude = 12.0,
+        longitude = 34.0,
+        current = null,
+        hourly = null,
+        daily = null
+    )
 }
